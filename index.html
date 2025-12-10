@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Le Vinyl Player • Spotify</title>
+    
+    <!-- Tailwind CSS (via CDN pour un fichier unique) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Animation de rotation du vinyle */
+        @keyframes spin-slow {
+            from { transform: translate(-50%, -50%) rotate(0deg); }
+            to { transform: translate(-50%, -50%) rotate(360deg); }
+        }
+        .animate-spin-slow {
+            animation: spin-slow 4s linear infinite;
+        }
+
+        /* Custom Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+        }
+
+        /* Effet de grain pour la texture */
+        .noise-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+            opacity: 0.05;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        /* États du Vinyle */
+        .vinyl-wrapper {
+            transition: transform 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .vinyl-playing {
+            transform: translateX(50%) rotate(12deg);
+        }
+        .vinyl-paused {
+            transform: translateX(0) rotate(0deg);
+        }
+
+        /* Masquer la scrollbar */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-black text-white overflow-hidden transition-colors duration-1000 ease-in-out" id="body-bg">
+
+    <!-- Texture Overlay -->
+    <div class="noise-overlay"></div>
+
+    <!-- Background Blobs -->
+    <div class="fixed top-[-20%] left-[-10%] w-[500px] h-[500px] bg-white opacity-5 rounded-full blur-[100px] animate-pulse pointer-events-none"></div>
+    <div class="fixed bottom-[-20%] right-[-10%] w-[600px] h-[600px] bg-black opacity-30 rounded-full blur-[120px] pointer-events-none"></div>
+
+    <!-- VIEW: LOGIN SCREEN -->
+    <div id="login-view" class="min-h-screen w-full flex flex-col items-center justify-center p-4 z-50 relative">
+        <div class="w-full max-w-md bg-white/10 backdrop-blur-xl p-8 rounded-3xl border border-white/20 shadow-2xl text-center transform transition-all hover:scale-[1.01]">
+            <div class="w-16 h-16 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-[0_0_20px_rgba(34,197,94,0.6)]">
+                <i data-lucide="music" class="w-8 h-8 text-black"></i>
+            </div>
+            <h1 class="text-3xl font-bold mb-2">Le Vinyl Player</h1>
+            <p className="text-white/60 mb-6 text-sm text-gray-300">
+                Une expérience immersive pour Spotify. <br> Entrez votre token pour commencer.
+            </p>
+            
+            <form id="token-form" class="space-y-4">
+                <input 
+                    type="text" 
+                    id="token-input"
+                    placeholder="Coller votre Access Token ici..." 
+                    class="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-green-500 transition-colors placeholder-gray-500"
+                    required
+                />
+                <button 
+                    type="submit" 
+                    class="w-full bg-green-500 hover:bg-green-400 text-black font-bold py-3 rounded-xl transition-all transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2"
+                >
+                    <i data-lucide="log-in" class="w-5 h-5"></i>
+                    Lancer l'expérience
+                </button>
+            </form>
+            
+            <div class="mt-6 text-xs text-white/30 border-t border-white/10 pt-4">
+                <a href="https://developer.spotify.com/documentation/web-playback-sdk/tutorials/getting-started-token" target="_blank" class="hover:text-green-400 underline transition-colors">
+                    Obtenir un token ici
+                </a>
+                (Cocher : streaming, user-read-email, user-modify-playback-state)
+            </div>
+        </div>
+    </div>
+
+    <!-- VIEW: PLAYER SCREEN (Hidden by default) -->
+    <div id="player-view" class="hidden min-h-screen w-full flex items-center justify-center p-4 z-40 relative">
+        
+        <div class="relative w-full max-w-4xl h-auto md:h-[500px] bg-white/10 backdrop-blur-2xl border border-white/20 rounded-3xl shadow-2xl flex flex-col md:flex-row overflow-hidden">
+            
+            <!-- PARTIE GAUCHE : VINYLE -->
+            <div class="w-full md:w-1/2 h-[350px] md:h-full relative flex items-center justify-center p-8 overflow-hidden">
+                <div class="relative w-64 h-64 md:w-72 md:h-72 flex items-center perspective-1000">
+                    
+                    <!-- Le Disque -->
+                    <div id="vinyl-disk" class="vinyl-wrapper absolute top-0 left-0 w-full h-full rounded-full shadow-2xl z-0"
+                         style="background: conic-gradient(#111 0deg, #333 30deg, #111 60deg, #222 90deg, #111 120deg, #333 150deg, #111 180deg, #222 210deg, #111 240deg, #333 270deg, #111 300deg, #222 330deg, #111 360deg);">
+                        
+                         <!-- Reflets -->
+                        <div class="absolute inset-[2%] border border-white/10 rounded-full"></div>
+                        <div class="absolute inset-[15%] border border-white/5 rounded-full"></div>
+                        <div class="absolute inset-[30%] border border-white/5 rounded-full"></div>
+
+                        <!-- Sticker Central -->
+                        <div id="vinyl-sticker" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 bg-cover bg-center rounded-full border-4 border-[#111]">
+                             <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-black rounded-full border border-white/20"></div>
+                        </div>
+                    </div>
+
+                    <!-- La Pochette -->
+                    <div class="relative z-20 w-full h-full rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden bg-black transition-transform duration-500 hover:scale-[1.02] group">
+                        <img id="album-art" src="" alt="Album Art" class="w-full h-full object-cover opacity-90 transition-opacity duration-500">
+                        <div class="absolute inset-0 bg-gradient-to-tr from-black/40 to-transparent pointer-events-none"></div>
+                        <!-- Status indicator inside cover -->
+                        <div id="connection-status" class="absolute top-4 left-4 w-3 h-3 rounded-full bg-red-500 shadow-[0_0_10px_currentColor] transition-colors"></div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- PARTIE DROITE : CONTROLES -->
+            <div class="w-full md:w-1/2 flex flex-col justify-center p-8 md:p-12 bg-gradient-to-l from-black/20 to-transparent relative">
+                
+                <!-- Header -->
+                <div class="flex justify-between items-center text-white/50 text-xs font-bold tracking-widest uppercase mb-8">
+                    <span id="player-status-text">Déconnecté</span>
+                    <i data-lucide="cast" class="w-4 h-4"></i>
+                </div>
+
+                <!-- Info Track -->
+                <div class="space-y-3 mb-8">
+                    <h1 id="track-name" class="text-3xl md:text-5xl font-bold tracking-tight text-white drop-shadow-lg line-clamp-2 leading-tight">
+                        En attente...
+                    </h1>
+                    <div class="flex flex-col">
+                        <span id="artist-name" class="text-xl text-white/80 font-medium truncate">Spotify Web Player</span>
+                        <span id="album-name" class="text-sm text-white/50 mt-1 truncate">Connectez un appareil</span>
+                    </div>
+                </div>
+
+                <!-- Controls Area -->
+                <div class="flex flex-col space-y-6">
+                    
+                    <!-- Progress Bar -->
+                    <div class="w-full group">
+                        <input type="range" id="progress-bar" min="0" max="100" value="0"
+                            class="w-full h-1 bg-white/20 rounded-lg cursor-pointer [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full hover:[&::-webkit-slider-thumb]:w-4 hover:[&::-webkit-slider-thumb]:h-4 transition-all">
+                        <div class="flex justify-between text-xs font-medium text-white/40 mt-2 font-mono">
+                            <span id="current-time">0:00</span>
+                            <span id="total-time">0:00</span>
+                        </div>
+                    </div>
+
+                    <!-- Main Buttons -->
+                    <div class="flex items-center justify-between">
+                        <button id="btn-shuffle" class="text-white/40 hover:text-white transition-colors"><i data-lucide="shuffle" class="w-5 h-5"></i></button>
+                        
+                        <div class="flex items-center space-x-6">
+                            <button id="btn-prev" class="text-white/70 hover:text-white hover:scale-110 transition-all active:scale-95">
+                                <i data-lucide="skip-back" class="w-8 h-8 fill-current"></i>
+                            </button>
+                            
+                            <button id="btn-play" class="w-16 h-16 bg-white text-black rounded-full flex items-center justify-center shadow-lg hover:shadow-[0_0_20px_rgba(255,255,255,0.4)] hover:scale-105 transition-all active:scale-95">
+                                <i data-lucide="play" class="w-6 h-6 ml-1 fill-current"></i>
+                            </button>
+                            
+                            <button id="btn-next" class="text-white/70 hover:text-white hover:scale-110 transition-all active:scale-95">
+                                <i data-lucide="skip-forward" class="w-8 h-8 fill-current"></i>
+                            </button>
+                        </div>
+
+                        <button id="btn-repeat" class="text-white/40 hover:text-white transition-colors"><i data-lucide="repeat" class="w-5 h-5"></i></button>
+                    </div>
+
+                    <!-- Volume Slider (New Feature) -->
+                    <div class="flex items-center space-x-3 mt-4 group">
+                        <i data-lucide="volume-2" class="w-4 h-4 text-white/50"></i>
+                        <input type="range" id="volume-slider" min="0" max="100" value="50" 
+                            class="w-24 h-1 bg-white/10 rounded-lg cursor-pointer [&::-webkit-slider-thumb]:bg-white/80 [&::-webkit-slider-thumb]:w-2 [&::-webkit-slider-thumb]:h-2 [&::-webkit-slider-thumb]:rounded-full opacity-50 group-hover:opacity-100 transition-opacity">
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Notification Toast -->
+        <div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 bg-white/10 backdrop-blur-md border border-white/20 px-6 py-3 rounded-full text-sm font-medium opacity-0 transition-opacity duration-500 pointer-events-none text-yellow-300">
+            Ouvrez Spotify et sélectionnez "Le Vinyl Player"
+        </div>
+    </div>
+
+    <!-- SCRIPT -->
+    <script>
+        // --- 1. CONFIGURATION & STATE ---
+        let player = null;
+        let token = localStorage.getItem('spotify_token') || "";
+        let deviceId = null;
+        let isPaused = true;
+        let currentDuration = 0;
+        let currentPosition = 0;
+        let updateInterval = null;
+
+        // Elements DOM
+        const loginView = document.getElementById('login-view');
+        const playerView = document.getElementById('player-view');
+        const tokenInput = document.getElementById('token-input');
+        const bodyBg = document.getElementById('body-bg');
+        const btnPlay = document.getElementById('btn-play');
+        const vinylDisk = document.getElementById('vinyl-disk');
+        const vinylSticker = document.getElementById('vinyl-sticker');
+        const albumArt = document.getElementById('album-art');
+        const progressBar = document.getElementById('progress-bar');
+        const trackNameEl = document.getElementById('track-name');
+        const artistNameEl = document.getElementById('artist-name');
+        const albumNameEl = document.getElementById('album-name');
+        const statusText = document.getElementById('player-status-text');
+        const statusDot = document.getElementById('connection-status');
+        const volumeSlider = document.getElementById('volume-slider');
+
+        // Initialisation Icones
+        lucide.createIcons();
+
+        // --- 2. AUTHENTIFICATION ---
+        if (token) {
+            tokenInput.value = token;
+        }
+
+        document.getElementById('token-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            token = tokenInput.value;
+            if (token.length > 10) {
+                localStorage.setItem('spotify_token', token);
+                initializePlayer();
+            }
+        });
+
+        // --- 3. SPOTIFY SDK SETUP ---
+        function initializePlayer() {
+            // Cacher login, montrer player (avec animation simple)
+            loginView.style.display = 'none';
+            playerView.style.display = 'flex';
+
+            // Injecter le script Spotify si pas déjà fait
+            if (!window.Spotify) {
+                const script = document.createElement("script");
+                script.src = "https://sdk.scdn.co/spotify-player.js";
+                script.async = true;
+                document.body.appendChild(script);
+            } else {
+                window.onSpotifyWebPlaybackSDKReady();
+            }
+        }
+
+        window.onSpotifyWebPlaybackSDKReady = () => {
+            player = new Spotify.Player({
+                name: 'Le Vinyl Player',
+                getOAuthToken: cb => { cb(token); },
+                volume: 0.5
+            });
+
+            // Listeners
+            player.addListener('ready', ({ device_id }) => {
+                console.log('Ready with Device ID', device_id);
+                deviceId = device_id;
+                showToast("Player prêt ! Ouvrez Spotify sur votre appareil.");
+                statusDot.classList.replace('bg-red-500', 'bg-yellow-500'); // En attente
+                statusText.innerText = "Prêt à connecter";
+            });
+
+            player.addListener('not_ready', ({ device_id }) => {
+                console.log('Device ID has gone offline', device_id);
+                statusDot.classList.replace('bg-green-500', 'bg-red-500');
+            });
+
+            player.addListener('authentication_error', ({ message }) => {
+                console.error(message);
+                showToast("Token expiré ou invalide. Rechargez la page.");
+                localStorage.removeItem('spotify_token');
+                setTimeout(() => location.reload(), 2000);
+            });
+
+            player.addListener('player_state_changed', (state) => {
+                if (!state) return;
+                updatePlayerState(state);
+            });
+
+            player.connect();
+        };
+
+        // --- 4. UI UPDATES ---
+        function updatePlayerState(state) {
+            // Activer l'interface
+            statusDot.classList.remove('bg-yellow-500', 'bg-red-500');
+            statusDot.classList.add('bg-green-500', 'shadow-[0_0_15px_#22c55e]');
+            statusText.innerText = "Lecture en cours";
+            
+            // Update Metadata
+            const track = state.track_window.current_track;
+            trackNameEl.innerText = track.name;
+            artistNameEl.innerText = track.artists.map(a => a.name).join(', ');
+            albumNameEl.innerText = track.album.name;
+            document.title = `${track.name} • ${track.artists[0].name}`; // Titre onglet
+
+            // Images
+            const imgUrl = track.album.images[0].url;
+            if (albumArt.src !== imgUrl) {
+                albumArt.src = imgUrl;
+                vinylSticker.style.backgroundImage = `url(${imgUrl})`;
+                changeBackgroundColor(track.id);
+            }
+
+            // Play/Pause State & Vinyl Animation
+            isPaused = state.paused;
+            const playIcon = isPaused ? '<i data-lucide="play" class="w-6 h-6 ml-1 fill-current"></i>' : '<i data-lucide="pause" class="w-6 h-6 fill-current"></i>';
+            btnPlay.innerHTML = playIcon;
+            lucide.createIcons(); // Re-render icon
+
+            if (isPaused) {
+                vinylDisk.classList.remove('vinyl-playing');
+                vinylDisk.classList.add('vinyl-paused');
+                vinylSticker.classList.remove('animate-spin-slow');
+                vinylSticker.style.animationPlayState = 'paused';
+            } else {
+                vinylDisk.classList.remove('vinyl-paused');
+                vinylDisk.classList.add('vinyl-playing');
+                // Petit délai pour lancer la rotation après la sortie du disque
+                setTimeout(() => {
+                    vinylSticker.classList.add('animate-spin-slow');
+                    vinylSticker.style.animationPlayState = 'running';
+                }, 300);
+            }
+
+            // Progress Bar
+            currentDuration = state.duration;
+            currentPosition = state.position;
+            updateProgressBar();
+            
+            // Clear existing interval
+            if (updateInterval) clearInterval(updateInterval);
+            
+            // Start local timer for smooth progress bar
+            if (!isPaused) {
+                updateInterval = setInterval(() => {
+                    currentPosition += 1000;
+                    if (currentPosition > currentDuration) currentPosition = currentDuration;
+                    updateProgressBar();
+                }, 1000);
+            }
+        }
+
+        function updateProgressBar() {
+            const percent = (currentPosition / currentDuration) * 100;
+            progressBar.value = percent || 0;
+            document.getElementById('current-time').innerText = formatTime(currentPosition);
+            document.getElementById('total-time').innerText = formatTime(currentDuration);
+        }
+
+        function formatTime(ms) {
+            const totalSeconds = Math.floor(ms / 1000);
+            const mins = Math.floor(totalSeconds / 60);
+            const secs = totalSeconds % 60;
+            return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        // Change background color based on track ID hash (pseudo-random consistent color)
+        function changeBackgroundColor(id) {
+            const colors = [
+                "bg-gradient-to-br from-purple-900 via-gray-900 to-black",
+                "bg-gradient-to-br from-red-900 via-gray-900 to-black",
+                "bg-gradient-to-br from-blue-900 via-slate-900 to-black",
+                "bg-gradient-to-br from-emerald-900 via-gray-900 to-black",
+                "bg-gradient-to-br from-orange-900 via-amber-900 to-black",
+                "bg-gradient-to-br from-pink-900 via-rose-900 to-black"
+            ];
+            const hash = id.split("").reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
+            const colorClass = colors[Math.abs(hash) % colors.length];
+            
+            // Remove old classes and add new one
+            bodyBg.className = `text-white overflow-hidden transition-colors duration-1000 ease-in-out ${colorClass}`;
+        }
+
+        // --- 5. CONTROLS EVENTS ---
+        
+        btnPlay.onclick = () => player.togglePlay();
+        document.getElementById('btn-next').onclick = () => player.nextTrack();
+        document.getElementById('btn-prev').onclick = () => player.previousTrack();
+        
+        // Seek
+        progressBar.oninput = (e) => {
+            const seekTime = (progressBar.value / 100) * currentDuration;
+            player.seek(seekTime);
+            currentPosition = seekTime;
+            updateProgressBar();
+        };
+
+        // Volume
+        volumeSlider.oninput = (e) => {
+            player.setVolume(e.target.value / 100);
+        };
+
+        // Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault(); // Empêcher le scroll
+                player.togglePlay();
+            } else if (e.code === 'ArrowRight') {
+                player.nextTrack();
+            } else if (e.code === 'ArrowLeft') {
+                player.previousTrack();
+            }
+        });
+
+        // --- UTILS ---
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.style.opacity = '1';
+            setTimeout(() => toast.style.opacity = '0', 5000);
+        }
+
+    </script>
+</body>
+</html>
